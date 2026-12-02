@@ -223,6 +223,7 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
         title: const Text('ACE-Farbwechselvorschau'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text('Anhand der berechneten Druckschichten geprüft. Nur Vorschau – kein druckbarer Mehrfarben-G-Code.'),
+          _AcePurgeEstimate(changes: changes.length-1),
           for (final entry in changes) ListTile(
             leading: CircleAvatar(backgroundColor: Color(0xff000000 | plan.colors[plan.slots.indexOf(entry.change.slot)])),
             title: Text('ACE ${entry.change.slot} · Schicht ${entry.change.physicalLayer}'),
@@ -446,4 +447,36 @@ class _AcePlanDialogState extends State<_AcePlanDialog> {
     ])),
     actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Abbrechen')),FilledButton(onPressed:apply,child:const Text('Übernehmen'))],
   );
+}
+
+class _AcePurgeEstimate extends StatefulWidget {
+  const _AcePurgeEstimate({required this.changes});
+  final int changes;
+  @override State<_AcePurgeEstimate> createState()=>_AcePurgeEstimateState();
+}
+class _AcePurgeEstimateState extends State<_AcePurgeEstimate> {
+  final volume=TextEditingController();
+  bool tower=true;
+  @override void dispose(){volume.dispose();super.dispose();}
+  @override Widget build(BuildContext context){
+    final perChange=double.tryParse(volume.text.trim().replaceAll(',','.'));
+    final valid=perChange!=null&&perChange.isFinite&&perChange>=0&&perChange<=10000;
+    final total=valid?perChange*widget.changes:null;
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Divider(),
+      Text('Materialwechsel: ${widget.changes}',style:Theme.of(context).textTheme.titleMedium),
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Reinigungsturm gewünscht'),value:tower,onChanged:(v)=>setState(()=>tower=v)),
+      TextField(controller:volume,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+        decoration:InputDecoration(labelText:'Spülvolumen je Wechsel (mm³)',errorText:volume.text.isNotEmpty&&!valid?'Gültiges Volumen eingeben':null),
+        onChanged:(_)=>setState((){})),
+      if(total!=null)...[
+        Text('Spülvolumen gesamt: ${total.toStringAsFixed(1)} mm³'),
+        Text('Filament 1,75 mm: ${(total/(math.pi*.875*.875)/1000).toStringAsFixed(2)} m'),
+        Text('PLA (ca. 1,24 g/cm³): ${(total*1.24/1000).toStringAsFixed(2)} g'),
+      ],
+      Text(tower?'Turmverbrauch noch nicht enthalten.':'Ohne Turm bleibt das Spülen erforderlich.'),
+      const Text('Nur Schätzung mit manuell eingegebenem Spülvolumen. Keine Änderung des G-Codes; Turmwahl wird noch nicht gespeichert.'),
+      const Divider(),
+    ]);
+  }
 }
