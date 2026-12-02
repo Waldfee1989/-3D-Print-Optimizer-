@@ -223,7 +223,7 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
         title: const Text('ACE-Farbwechselvorschau'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text('Anhand der berechneten Druckschichten geprüft. Nur Vorschau – kein druckbarer Mehrfarben-G-Code.'),
-          _AcePurgeEstimate(changes: changes.length-1),
+          _AcePurgeEstimate(changes: changes.length-1, colors: plan.colors),
           for (final entry in changes) ListTile(
             leading: CircleAvatar(backgroundColor: Color(0xff000000 | plan.colors[plan.slots.indexOf(entry.change.slot)])),
             title: Text('ACE ${entry.change.slot} · Schicht ${entry.change.physicalLayer}'),
@@ -450,23 +450,42 @@ class _AcePlanDialogState extends State<_AcePlanDialog> {
 }
 
 class _AcePurgeEstimate extends StatefulWidget {
-  const _AcePurgeEstimate({required this.changes});
+  const _AcePurgeEstimate({required this.changes, required this.colors});
   final int changes;
+  final List<int> colors;
   @override State<_AcePurgeEstimate> createState()=>_AcePurgeEstimateState();
 }
 class _AcePurgeEstimateState extends State<_AcePurgeEstimate> {
   final volume=TextEditingController();
-  bool tower=true;
+  bool tower=true, automatic=true;
+  double brightness(int rgb) => (.2126*((rgb>>16)&255)+.7152*((rgb>>8)&255)+.0722*(rgb&255))/255;
+  double estimate(int from,int to) {
+    final distance=math.sqrt([16,8,0].fold<double>(0,(sum,shift){
+      final d=((from>>shift)&255)-((to>>shift)&255);
+      return sum+d*d;
+    }))/(255*math.sqrt(3));
+    return 80+120*distance+180*math.max(0.0,brightness(to)-brightness(from));
+  }
+  List<double> get estimates => [for(var i=1;i<widget.colors.length;i++) estimate(widget.colors[i-1],widget.colors[i])];
   @override void dispose(){volume.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final perChange=double.tryParse(volume.text.trim().replaceAll(',','.'));
     final valid=perChange!=null&&perChange.isFinite&&perChange>=0&&perChange<=10000;
-    final total=valid?perChange*widget.changes:null;
+    final total=automatic?estimates.fold<double>(0,(a,b)=>a+b):valid?perChange*widget.changes:null;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Divider(),
       Text('Materialwechsel: ${widget.changes}',style:Theme.of(context).textTheme.titleMedium),
       SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Reinigungsturm gewünscht'),value:tower,onChanged:(v)=>setState(()=>tower=v)),
-      TextField(controller:volume,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+      SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Spülmenge automatisch schätzen'),value:automatic,onChanged:(v)=>setState(()=>automatic=v)),
+      if(automatic) for(var i=0;i<estimates.length;i++)
+        Row(children:[
+          CircleAvatar(radius:10,backgroundColor:Color(0xff000000|widget.colors[i])),
+          const Icon(Icons.arrow_forward,size:16),
+          CircleAvatar(radius:10,backgroundColor:Color(0xff000000|widget.colors[i+1])),
+          const SizedBox(width:8),
+          Text('${estimates[i].toStringAsFixed(0)} mm³'),
+        ]),
+      if(!automatic) TextField(controller:volume,keyboardType:const TextInputType.numberWithOptions(decimal:true),
         decoration:InputDecoration(labelText:'Spülvolumen je Wechsel (mm³)',errorText:volume.text.isNotEmpty&&!valid?'Gültiges Volumen eingeben':null),
         onChanged:(_)=>setState((){})),
       if(total!=null)...[
@@ -475,7 +494,7 @@ class _AcePurgeEstimateState extends State<_AcePurgeEstimate> {
         Text('PLA (ca. 1,24 g/cm³): ${(total*1.24/1000).toStringAsFixed(2)} g'),
       ],
       Text(tower?'Turmverbrauch noch nicht enthalten.':'Ohne Turm bleibt das Spülen erforderlich.'),
-      const Text('Nur Schätzung mit manuell eingegebenem Spülvolumen. Keine Änderung des G-Codes; Turmwahl wird noch nicht gespeichert.'),
+      const Text('Unkalibrierte RGB-Schätzung oder manuelle Eingabe. Kein geprüftes Anycubic-Spülprofil. Keine Änderung des G-Codes; Turmwahl wird noch nicht gespeichert.'),
       const Divider(),
     ]);
   }
