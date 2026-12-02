@@ -39,17 +39,19 @@ class AceGcodeChange {
 }
 
 /// Resolve insertion points only; never modify executable G-code.
-List<AceGcodeChange> resolveAceGcodeChanges(List<String> lines,LayerColorPlan plan,
+List<AceGcodeChange> resolveAceGcodeChanges(Iterable<String> lines,LayerColorPlan plan,
     {required double firstLayerHeight,required double layerHeight}) {
   final markers=<int>[];
+  var lineIndex=-1;
   final pattern=RegExp(r'^;LAYER:(-?[0-9]+)\s*$');
-  for(var i=0;i<lines.length;i++){
-    final match=pattern.firstMatch(lines[i].trim());
+  for(final line in lines){
+    lineIndex++;
+    final match=pattern.firstMatch(line.trim());
     if(match==null)continue;
     final index=int.parse(match.group(1)!);
     if(index<0)throw const FormatException('Raft-Schichten werden für ACE noch nicht unterstützt.');
     if(index!=markers.length)throw const FormatException('G-Code-Schichten fehlen oder sind nicht eindeutig.');
-    markers.add(i);
+    markers.add(lineIndex);
   }
   final schedule=aceLayerSchedule(plan,firstLayerHeight:firstLayerHeight,
       layerHeight:layerHeight,layerCount:markers.length);
