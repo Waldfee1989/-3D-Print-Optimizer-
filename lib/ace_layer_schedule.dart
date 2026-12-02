@@ -78,3 +78,18 @@ Future<List<AceGcodeChange>> resolveAceGcodeFile(File file,LayerColorPlan plan,
   final changes=resolveAceGcodeChanges(markers,plan,firstLayerHeight:firstLayerHeight,layerHeight:layerHeight);
   return List.unmodifiable([for(final entry in changes) AceGcodeChange(offsets[entry.lineIndex],entry.change)]);
 }
+
+/// Non-executable transition summary for planning purge requirements.
+/// The first slot is initial loading, not a color change.
+class AceTransition {
+  const AceTransition(this.fromSlot,this.toSlot,this.layer,this.height);
+  final int fromSlot,toSlot,layer;
+  final double height;
+}
+List<AceTransition> aceTransitions(List<AceGcodeChange> changes) {
+  return List.unmodifiable([
+    for(var i=1;i<changes.length;i++)
+      AceTransition(changes[i-1].change.slot,changes[i].change.slot,
+        changes[i].change.physicalLayer,changes[i].change.height),
+  ]);
+}
