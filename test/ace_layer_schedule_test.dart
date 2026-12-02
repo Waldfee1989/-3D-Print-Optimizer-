@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/studio_project.dart';
 import '../lib/ace_layer_schedule.dart';
@@ -36,6 +37,19 @@ void main(){
     final changes=resolveAceGcodeChanges(generated(),plan,firstLayerHeight:.2,layerHeight:.2);
     expect(changes.map((c)=>c.lineIndex),[1,35]);
     expect(changes.last.change.physicalLayer,18);
+  });
+  test('stream file without changing contents',() async {
+    final dir=await Directory.systemTemp.createTemp('ace-test-');
+    try {
+      final file=File('${dir.path}/test.gcode');
+      final original=[';HEADER',...layers(20)].join('\r\n');
+      await file.writeAsString(original);
+      final changes=await resolveAceGcodeFile(file,plan,firstLayerHeight:.2,layerHeight:.2);
+      expect(changes.map((c)=>c.lineIndex),[1,35]);
+      expect(await file.readAsString(),original);
+      await file.writeAsString(';LAYER:0\n;LAYER:2');
+      await expectLater(resolveAceGcodeFile(file,plan,firstLayerHeight:.2,layerHeight:.2),throwsFormatException);
+    } finally {await dir.delete(recursive:true);}
   });
   test('color plan round trip',(){
     final restored=LayerColorPlan.fromJson(plan.toJson());
