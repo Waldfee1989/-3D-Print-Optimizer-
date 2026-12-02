@@ -15,6 +15,8 @@ void main(){
     final p=LayerColorPlan(.2,[4,2,1,3],[0,1,2,3],[.4,.8,1.2]);
     final changes=resolveAceGcodeChanges(layers(10),p,firstLayerHeight:.2,layerHeight:.2);
     expect(changes.map((c)=>c.change.slot),[4,2,1,3]);
+    expect(changes.map((c)=>c.change.toolIndex),[3,1,0,2]);
+    expect(changes.map((c)=>c.change.physicalLayer),[1,3,5,7]);
     expect(changes.map((c)=>c.change.layerIndex),[0,2,4,6]);
   });
   test('reject missing layers, raft, short print and mismatched first layer',(){
