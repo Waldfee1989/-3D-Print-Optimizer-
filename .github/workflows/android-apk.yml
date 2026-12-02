@@ -114,6 +114,9 @@ jobs:
       - name: Abhaengigkeiten installieren
         run: flutter pub get
 
+      - name: Flutter Funktionstests ausfuehren
+        run: flutter test
+
       - name: Android SDK 36 fuer file_picker einstellen
         run: |
           python3 - <<'PY'
