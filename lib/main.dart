@@ -599,6 +599,28 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
     finally { if (mounted) setState(() => loading = false); }
   }
 
+  double? _suggestColorHeight(_Mesh m, double? layer) {
+    if (layer == null || !layer.isFinite || layer < .05 || layer > 1) return null;
+    final vertices = m.renderVertices;
+    final factor = m.radius * modelScale;
+    final height = m.size.z * modelScale;
+    final areas = <int,double>{};
+    for (var i = 0; i + 8 < vertices.length; i += 9) {
+      final z = vertices[i+2];
+      if ((vertices[i+5]-z).abs()*factor > .001 || (vertices[i+8]-z).abs()*factor > .001) continue;
+      final mm = z*factor + height/2;
+      final n = (mm/layer).round();
+      if (n < 1 || n*layer >= height-.001 || (mm-n*layer).abs() > .001) continue;
+      final area = ((vertices[i+3]-vertices[i])*(vertices[i+7]-vertices[i+1]) -
+        (vertices[i+4]-vertices[i+1])*(vertices[i+6]-vertices[i])).abs()/2;
+      areas[n] = (areas[n] ?? 0) + area;
+    }
+    final ranked = areas.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+    if (ranked.isEmpty || ranked.first.value <= 0 ||
+      (ranked.length > 1 && ranked.first.value < 2*ranked[1].value)) return null;
+    return ranked.first.key*layer;
+  }
+
   Future<void> openWorkspace()async{
     final m=mesh,bed=printerBed;if(m==null||bed==null)return;
     final name=fileName??'Modell';
@@ -689,7 +711,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
               vertices: m.renderVertices,unitScale: m.radius,width: m.size.x,depth: m.size.y,height: m.size.z)))),
             icon: const Icon(Icons.add),label: const Text('Weitere Datei auf Druckplatte hinzufügen')),
           const StudioHeading('Mehrfarbendruck'),
-          _LayerColorSettings(modelHeight: m.size.z * modelScale, key: ValueKey('$projectId/$modelScale/${m.printAxis}'), onPreview: (value) => setState(() => layerColors = value)),
+          _LayerColorSettings(modelHeight: m.size.z * modelScale, key: ValueKey('$projectId/$modelScale/${m.printAxis}'), onPreview: (value) => setState(() => layerColors = value), suggestHeight: (layer) => _suggestColorHeight(m, layer)),
           const StudioHeading('Drucklage & Stützen'),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Überhänge rot anzeigen'),
             value: showOverhangs, onChanged: m.supports.valid ? (value) => setState(() => showOverhangs = value) : null),
@@ -802,7 +824,8 @@ class _SurfacePreviewState extends State<_SurfacePreview> {
 }
 
 class _LayerColorSettings extends StatefulWidget {
-  const _LayerColorSettings({super.key, required this.modelHeight, required this.onPreview});
+  const _LayerColorSettings({super.key, required this.modelHeight, required this.onPreview, required this.suggestHeight});
+  final double? Function(double?) suggestHeight;
   final ValueChanged<(double,int,int)?> onPreview;
   final double modelHeight;
   @override
@@ -817,6 +840,16 @@ class _LayerColorSettingsState extends State<_LayerColorSettings> {
   final colors = <String>['Schwarz', 'Weiß', 'Rot', 'Blau', 'Grün', 'Gelb', 'Grau', 'Rosa'];
   String firstColor = 'Schwarz', secondColor = 'Weiß';
   double? parse(TextEditingController c) => double.tryParse(c.text.replaceAll(',', '.'));
+  Future<void> suggestHeight() async {
+    final suggestion = widget.suggestHeight(parse(layer));
+    if (suggestion == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Keine eindeutige erhöhte Fläche gefunden. Höhe manuell wählen.')));
+      return;
+    }
+    setState(() => change.text = suggestion.toStringAsFixed(3).replaceAll('.', ','));
+    widget.onPreview(null);
+  }
+
   @override
   void dispose() { layer.dispose(); change.dispose(); super.dispose(); }
   @override
@@ -844,6 +877,8 @@ class _LayerColorSettingsState extends State<_LayerColorSettings> {
         Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
           const Text('Oben'), slot(second, (v) => setState(() => second = v!)), color(secondColor, (v) => setState(() => secondColor = v!)),
         ]),
+        OutlinedButton.icon(onPressed: suggestHeight, icon: const Icon(Icons.auto_awesome), label: const Text('Wechselhöhe vorschlagen')),
+        const Text('Vorschlag anhand waagerechter Modellflächen. Bitte in der Vorschau kontrollieren.'),
         if (!valid) const Text('Wechselhöhe muss innerhalb des Modells auf einer Schichtgrenze liegen. Zwei verschiedene ACE-Schächte auswählen.'),
         if (valid) ...[
           Text('Schichten 1–$n: $firstColor · ab Schicht ${n+1}: $secondColor'),
