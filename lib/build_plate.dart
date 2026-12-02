@@ -216,7 +216,17 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
         IconButton(tooltip:'Wiederholen',onPressed:!busy&&history.canRedo?redo:null,icon:const Icon(Icons.redo)),
         const Spacer(),TextButton.icon(onPressed:busy?null:editRecipe,icon:const Icon(Icons.tune),label:const Text('Einstellungen'))]),
       const SizedBox(height:8),
-      if(widget.project?.colorPlan!=null) Text('ACE-Farbplan: ${widget.project!.colorPlan!.slots.map((s)=>"ACE $s").join(" → ")}. Mehrfarben-G-Code noch nicht verfügbar.'),
+      if(widget.project?.colorPlan case final plan?) ...[
+        const Text('ACE-Farbplan',style:TextStyle(fontWeight:FontWeight.bold)),
+        for(var i=0;i<plan.slots.length;i++)
+          ListTile(
+            dense:true,
+            leading:CircleAvatar(backgroundColor:Color(0xff000000 | plan.colors[i])),
+            title:Text('ACE ${plan.slots[i]}'),
+            subtitle:Text(i==0?'Ab Schicht 1':'Ab Schicht ${(plan.heights[i-1]/plan.layerHeight).round()+1} · Wechsel bei ${plan.heights[i-1].toStringAsFixed(2)} mm'),
+          ),
+        const Text('Mehrfarben-G-Code noch nicht verfügbar.'),
+      ],
       FilledButton.icon(onPressed:busy||parts.isEmpty||recipe==null||outOfBounds||widget.project?.colorPlan!=null||!supportsLocalSlicer(currentProject())?null:
         ()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SlicerPage(project:currentProject()))),
         icon:const Icon(Icons.layers_outlined),label:const Text('G-Code erstellen')),
