@@ -105,6 +105,22 @@ class LocalSlicer {
   bool _cancelled=false;
   Future<void> cancel()async{_cancelled=true;if(Platform.isAndroid)await slicerChannel.invokeMethod<void>('cancel');}
   void checkCancelled(){if(_cancelled)throw const FormatException('Berechnung abgebrochen.');}
+  /// Slice a temporary monochrome copy solely to inspect ACE transitions.
+  /// Never return its printable path to callers.
+  Future<List<AceGcodeChange>> previewAce(StudioProject project) async {
+    validateAceRecipe(project);
+    if(project.colorPlan==null)throw const FormatException('Kein ACE-Farbplan vorhanden.');
+    final base=StudioProject(id:project.id,name:project.name,printer:project.printer,
+      slicer:project.slicer,nozzle:project.nozzle,bed:project.bed,parts:project.parts,recipe:project.recipe);
+    final result=await run(base);
+    try {
+      final changes=await inspectAceSlice(project,File(result.path));
+      checkCancelled();
+      return changes;
+    } finally {
+      await result.directory.delete(recursive:true);
+    }
+  }
   Future<LocalSliceResult> run(StudioProject project)async{
     _cancelled=false;
     if(!Platform.isAndroid)throw const FormatException('Der integrierte Slicer ist derzeit für Android verfügbar.');
