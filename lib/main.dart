@@ -487,6 +487,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
   String projectId = DateTime.now().microsecondsSinceEpoch.toString();
   bool loading = false;
   bool showOverhangs = true;
+  (double,int,int)? layerColors;
   double modelScale = 1;
   double angleX = 25, angleY = 30, zoom = 1;
   final Map<int, Offset> _touches = {};
@@ -534,7 +535,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
       if (input == null) return;
       final parsed = await compute(_MeshReader.inBackground,input);
       if (!mounted) return;
-      setState(() { mesh = parsed; fileName = input.$1; projectId = DateTime.now().microsecondsSinceEpoch.toString(); modelScale = 1; angleX = 25; angleY = 30; zoom = 1; });
+      setState(() { mesh = parsed; layerColors = null; fileName = input.$1; projectId = DateTime.now().microsecondsSinceEpoch.toString(); modelScale = 1; angleX = 25; angleY = 30; zoom = 1; });
     } catch (e) {
       if (mounted) setState(() => error = 'Datei konnte nicht geöffnet werden: $e');
     } finally {
@@ -553,7 +554,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
       final result = await compute(orientForPrinter,(m.renderVertices,m.supports,m.radius*modelScale,printerBed));
       if (!mounted) return;
       final copy = m.oriented(result.$1,result.$2,-1,result.$3);
-      setState(() { mesh = copy; angleX = 25; angleY = 30; zoom = 1; });
+      setState(() { mesh = copy; layerColors = null; angleX = 25; angleY = 30; zoom = 1; });
     } catch (e) { if (mounted) setState(() => error = 'Drucklage: $e'); }
     finally { if (mounted) setState(() => loading = false); }
   }
@@ -563,7 +564,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
     setState(() => loading = true);
     try {
       final result = await compute(orientPrintModel,(m.sourceVertices,0));
-      if (mounted) setState(() { mesh = m.oriented(result.$1,result.$2,0,result.$3); });
+      if (mounted) setState(() { mesh = m.oriented(result.$1,result.$2,0,result.$3); layerColors = null; });
     } finally { if (mounted) setState(() => loading = false); }
   }
   Future<void> editSize(bool width) async {
@@ -571,7 +572,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
     if (m == null || loading) return;
     final scale = await showDialog<double>(context: context, builder: (_) =>
       ModelSizeDialog(scale: modelScale,width: m.size.x,editWidth: width));
-    if (mounted && scale != null) setState(() => modelScale = scale);
+    if (mounted && scale != null) setState(() { modelScale = scale; layerColors = null; });
   }
   Future<void> cutModel() async {
     final m = mesh;
@@ -651,7 +652,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
                   final factor = math.min(1.0, 480 / math.max(
                       constraints.maxWidth, constraints.maxHeight));
                   return CustomPaint(painter: const StudioViewportPainter(),child: _SurfacePreview(mesh: m, angleX: angleX, angleY: angleY,
-                    zoom: zoom, showOverhangs: showOverhangs, width: math.max(1, (constraints.maxWidth * factor).round()),
+                    zoom: zoom, showOverhangs: showOverhangs, layerColors: layerColors, modelScale: modelScale, width: math.max(1, (constraints.maxWidth * factor).round()),
                     height: math.max(1, (constraints.maxHeight * factor).round())));
                 }))))),
           const SizedBox(height: 8),
@@ -677,7 +678,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton(onPressed: loading ? null : () => editSize(false), child: const Text('Größe in %')),
             OutlinedButton(onPressed: loading || m.size.x <= 0 ? null : () => editSize(true), child: const Text('Breite in mm')),
-            if (modelScale != 1) TextButton(onPressed: () => setState(() => modelScale = 1), child: const Text('Originalgröße')),
+            if (modelScale != 1) TextButton(onPressed: () => setState(() { modelScale = 1; layerColors = null; }), child: const Text('Originalgröße')),
           ]),
           const Text('Proportionen bleiben erhalten. Oben als neue STL speichern.'),
           if (Platform.isAndroid) OutlinedButton.icon(onPressed: loading || printerBed == null ? null : cutModel,
@@ -688,7 +689,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
               vertices: m.renderVertices,unitScale: m.radius,width: m.size.x,depth: m.size.y,height: m.size.z)))),
             icon: const Icon(Icons.add),label: const Text('Weitere Datei auf Druckplatte hinzufügen')),
           const StudioHeading('Mehrfarbendruck'),
-          _LayerColorSettings(modelHeight: m.size.z * modelScale, key: ValueKey(projectId)),
+          _LayerColorSettings(modelHeight: m.size.z * modelScale, key: ValueKey('$projectId/$modelScale/${m.printAxis}'), onPreview: (value) => setState(() => layerColors = value)),
           const StudioHeading('Drucklage & Stützen'),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Überhänge rot anzeigen'),
             value: showOverhangs, onChanged: m.supports.valid ? (value) => setState(() => showOverhangs = value) : null),
@@ -718,10 +719,12 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
 
 class _SurfacePreview extends StatefulWidget {
   const _SurfacePreview({required this.mesh, required this.angleX,
-    required this.angleY, required this.zoom, required this.showOverhangs, required this.width, required this.height});
+    required this.angleY, required this.zoom, required this.showOverhangs, required this.width, required this.height, this.layerColors, this.modelScale = 1});
   final _Mesh mesh;
   final double angleX, angleY, zoom;
   final bool showOverhangs;
+  final (double,int,int)? layerColors;
+  final double modelScale;
   final int width, height;
 
   @override State<_SurfacePreview> createState() => _SurfacePreviewState();
@@ -739,7 +742,7 @@ class _SurfacePreviewState extends State<_SurfacePreview> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.mesh != widget.mesh || oldWidget.angleX != widget.angleX ||
         oldWidget.angleY != widget.angleY || oldWidget.zoom != widget.zoom || oldWidget.showOverhangs != widget.showOverhangs ||
-        oldWidget.width != widget.width || oldWidget.height != widget.height) {
+        oldWidget.layerColors != widget.layerColors || oldWidget.modelScale != widget.modelScale || oldWidget.width != widget.width || oldWidget.height != widget.height) {
       _requestRender();
     }
   }
@@ -757,7 +760,9 @@ class _SurfacePreviewState extends State<_SurfacePreview> {
         final mesh = widget.mesh;
         final request = MeshRenderRequest(widget.mesh.renderVertices,
             widget.width, widget.height, widget.angleX, widget.angleY, widget.zoom,
-            overhangFaces: widget.showOverhangs ? mesh.supports.overhangFaces : null);
+            overhangFaces: widget.showOverhangs ? mesh.supports.overhangFaces : null,
+            colorBoundary: widget.layerColors == null ? null : widget.layerColors!.$1 / (mesh.radius * widget.modelScale) - mesh.size.z / (2 * mesh.radius),
+            lowerColor: widget.layerColors?.$2 ?? 0x222222, upperColor: widget.layerColors?.$3 ?? 0xffffff);
         final pixels = await compute(renderMesh, request);
         if (!mounted) return;
         if (mesh != widget.mesh) continue;
@@ -797,7 +802,8 @@ class _SurfacePreviewState extends State<_SurfacePreview> {
 }
 
 class _LayerColorSettings extends StatefulWidget {
-  const _LayerColorSettings({super.key, required this.modelHeight});
+  const _LayerColorSettings({super.key, required this.modelHeight, required this.onPreview});
+  final ValueChanged<(double,int,int)?> onPreview;
   final double modelHeight;
   @override
   State<_LayerColorSettings> createState() => _LayerColorSettingsState();
@@ -826,7 +832,7 @@ class _LayerColorSettingsState extends State<_LayerColorSettings> {
       value: value, items: [for (final c in colors) DropdownMenuItem(value: c, child: Text(c))], onChanged: onChanged);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Farbwechsel nach Druckhöhe'),
-        value: enabled, onChanged: (v) => setState(() => enabled = v)),
+        value: enabled, onChanged: (v) { setState(() => enabled = v); if (!v) widget.onPreview(null); }),
       if (enabled) ...[
         TextField(controller: layer, keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: 'Schichthöhe (mm)'), onChanged: (_) => setState(() {})),
@@ -848,6 +854,8 @@ class _LayerColorSettingsState extends State<_LayerColorSettings> {
               if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Einstellungen kopiert.')));
             }),
         ],
+        OutlinedButton.icon(icon: const Icon(Icons.palette), label: const Text('Farben in 3D anzeigen'), onPressed: valid ? () { final palette = <String,int>{'Schwarz':0x222222,'Weiß':0xffffff,'Rot':0xe53935,'Blau':0x1976d2,'Grün':0x43a047,'Gelb':0xffd600,'Grau':0x999999,'Rosa':0xf48fb1}; widget.onPreview((z!,palette[firstColor]!,palette[secondColor]!)); } : null),
+        TextButton(onPressed: () => widget.onPreview(null), child: const Text('Normale Vorschau')),
         const Text('Planungshilfe: Farbwechsel muss im Slicer eingestellt werden. STL bleibt unverändert. Kein automatischer Mehrfarben-Export.'),
       ],
     ]);
