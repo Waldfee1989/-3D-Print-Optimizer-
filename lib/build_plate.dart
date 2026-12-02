@@ -42,6 +42,7 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
   PlateSnapshot? dragBefore;
   bool dragRecorded=false;
   PrintProject? recipe;
+  late LayerColorPlan? colorPlan = widget.project?.colorPlan;
   late String projectId=widget.project?.id??DateTime.now().microsecondsSinceEpoch.toString();
   late String projectName=widget.project?.name??widget.initialPart?.name??'Druckprojekt';
   late final repository=widget.repository??StudioProjectRepository();
@@ -55,7 +56,7 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
   void undo()=>restore(history.undo(snapshot()));
   void redo()=>restore(history.redo(snapshot()));
   StudioProject currentProject()=>StudioProject(id:projectId,name:projectName,printer:activePrinter,slicer:activeSlicer,
-    nozzle:activeNozzle,bed:activeBed,parts:List.unmodifiable(parts),recipe:recipe,colorPlan:widget.project?.colorPlan);
+    nozzle:activeNozzle,bed:activeBed,parts:List.unmodifiable(parts),recipe:recipe,colorPlan:colorPlan);
   Future<void> saveProject()async{
     setState((){busy=true;error=null;});
     try{await repository.save(currentProject());if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Projekt mit allen Modellen gespeichert.')));}
@@ -197,6 +198,18 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
     } catch (_) { if (mounted) setState(() => error = 'Druckplatte konnte nicht gespeichert werden.'); }
     finally { if (mounted) setState(() => busy = false); }
   }
+  Future<void> editAcePlan() async {
+    final settings = recipe;
+    if (settings == null) return;
+    final geometry = projectNozzleGeometry(settings);
+    if ((geometry.first-geometry.layer).abs()>1e-6) {
+      setState(() => error = 'ACE benötigt identische erste und reguläre Schichthöhen.');
+      return;
+    }
+    final result = await showDialog<LayerColorPlan>(context: context,
+      builder: (_) => _AcePlanDialog(layer: geometry.layer, initial: colorPlan));
+    if (mounted && result != null) setState(() { colorPlan = result; error = null; });
+  }
   Future<void> previewAce() async {
     final project = currentProject();
     final plan = project.colorPlan;
@@ -243,7 +256,10 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
         IconButton(tooltip:'Wiederholen',onPressed:!busy&&history.canRedo?redo:null,icon:const Icon(Icons.redo)),
         const Spacer(),TextButton.icon(onPressed:busy?null:editRecipe,icon:const Icon(Icons.tune),label:const Text('Einstellungen'))]),
       const SizedBox(height:8),
-      if(widget.project?.colorPlan case final plan?) ...[
+      OutlinedButton.icon(onPressed: busy || recipe == null || parts.isEmpty ? null : editAcePlan,
+        icon: const Icon(Icons.palette), label: Text(colorPlan == null ? 'ACE-Farbplan erstellen' : 'ACE-Farbplan bearbeiten')),
+      if(colorPlan case final plan?) ...[
+        TextButton(onPressed: busy ? null : () => setState(() => colorPlan = null), child: const Text('Farbplan entfernen')),
         const Text('ACE-Farbplan',style:TextStyle(fontWeight:FontWeight.bold)),
         for(var i=0;i<plan.slots.length;i++)
           ListTile(
@@ -259,7 +275,7 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
           label: const Text('ACE-Vorschau berechnen'),
         ),
       ],
-      FilledButton.icon(onPressed:busy||parts.isEmpty||recipe==null||outOfBounds||widget.project?.colorPlan!=null||!supportsLocalSlicer(currentProject())?null:
+      FilledButton.icon(onPressed:busy||parts.isEmpty||recipe==null||outOfBounds||colorPlan!=null||!supportsLocalSlicer(currentProject())?null:
         ()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SlicerPage(project:currentProject()))),
         icon:const Icon(Icons.layers_outlined),label:const Text('G-Code erstellen')),
       if(recipe==null)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('Zuerst unter Einstellungen die Fragen zum Modell beantworten.')),
@@ -379,4 +395,55 @@ class _CoordinatesDialogState extends State<_CoordinatesDialog> {
         TextFormField(controller: second,decoration: InputDecoration(labelText: widget.secondLabel),validator: validate,
           keyboardType: const TextInputType.numberWithOptions(decimal: true,signed: true)),
       ])));
+}
+
+class _AcePlanDialog extends StatefulWidget {
+  const _AcePlanDialog({required this.layer, this.initial});
+  final double layer;
+  final LayerColorPlan? initial;
+  @override State<_AcePlanDialog> createState() => _AcePlanDialogState();
+}
+class _AcePlanDialogState extends State<_AcePlanDialog> {
+  static const palette = <int>[0xffffff,0x222222,0xe53935,0x1976d2,0x43a047,0xffd600,0xff9800,0x8e24aa,0x795548,0x808080,0xff80ab,0x00bcd4];
+  late int count = widget.initial?.slots.length ?? 2;
+  late final slots = List<int>.generate(4, (i) => i < (widget.initial?.slots.length ?? 0) ? widget.initial!.slots[i] : i+1);
+  late final colors = List<int>.generate(4, (i) => i < (widget.initial?.colors.length ?? 0) ? widget.initial!.colors[i] : palette[i]);
+  late final heights = List.generate(3, (i) => TextEditingController(text: i < (widget.initial?.heights.length ?? 0) ? widget.initial!.heights[i].toStringAsFixed(3) : (widget.layer*(i+1)*10).toStringAsFixed(3)));
+  bool byLayer = false;
+  String? error;
+  @override void dispose() { for (final c in heights) { c.dispose(); } super.dispose(); }
+  void toggle(bool value) {
+    for (final c in heights) {
+      final n = double.tryParse(c.text.replaceAll(',', '.'));
+      if (n != null && n.isFinite) c.text = value ? ((n/widget.layer).round()+1).toString() : ((n-1)*widget.layer).toStringAsFixed(3);
+    }
+    setState(() => byLayer = value);
+  }
+  void apply() {
+    try {
+      final values = <double>[];
+      for (final c in heights.take(count-1)) {
+        final n = double.tryParse(c.text.replaceAll(',', '.'));
+        if (n == null || !n.isFinite || (byLayer && n != n.round())) throw const FormatException('Bitte gültige Wechselwerte eingeben.');
+        values.add(byLayer ? (n-1)*widget.layer : n);
+      }
+      Navigator.pop(context, LayerColorPlan(widget.layer, slots.take(count).toList(), colors.take(count).toList(), values));
+    } on FormatException catch (e) { setState(() => error = e.message); }
+  }
+  @override Widget build(BuildContext context) => AlertDialog(
+    title: const Text('ACE-Farbplan'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text('Schichthöhe: ${widget.layer.toStringAsFixed(3)} mm'),
+      DropdownButton<int>(value: count, items: [for (final n in [2,3,4]) DropdownMenuItem(value:n,child:Text('$n Farben'))], onChanged: (n) => setState(() => count=n!)),
+      SwitchListTile(title: const Text('Schichtnummer statt Höhe'), value: byLayer, onChanged: toggle),
+      for (var i=0;i<count;i++) ...[
+        DropdownButtonFormField<int>(value: slots[i], decoration: InputDecoration(labelText:'Farbe ${i+1}: ACE-Steckplatz'), items:[for(var n=1;n<=4;n++) DropdownMenuItem(value:n,child:Text('ACE $n'))], onChanged:(n)=>setState(()=>slots[i]=n!)),
+        Wrap(spacing:6,runSpacing:6,children:[for(final c in {...palette,colors[i]}) InkWell(onTap:()=>setState(()=>colors[i]=c),child:CircleAvatar(radius:15,backgroundColor:Color(0xff000000|c),child:colors[i]==c?const Icon(Icons.check,color:Colors.grey):null))]),
+        if(i>0) TextField(controller:heights[i-1],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:byLayer?'Ab Schicht':'Wechselhöhe (mm)')),
+      ],
+      if(error!=null) Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      const Text('Jeder Steckplatz einmal. Höhen müssen auf Schichtgrenzen liegen. Nur Vorschau.'),
+    ])),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Abbrechen')),FilledButton(onPressed:apply,child:const Text('Übernehmen'))],
+  );
 }
