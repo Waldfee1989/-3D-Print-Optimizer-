@@ -18,6 +18,7 @@ bool supportsLocalSlicer(StudioProject project){
 }
 Map<String,dynamic> localSlicerSettings((StudioProject,String) input){
   final p=input.$1;
+  validateAceRecipe(p);
   if(p.colorPlan!=null)throw const FormatException('ACE-Mehrfarben-Ausgabe noch nicht freigegeben. Einfarbiger Ersatzdruck wird verhindert.');
   if(!supportsLocalSlicer(p))throw const FormatException('Der lokale Slicer unterstützt zunächst Kobra S1 mit 0,4-mm-Düse und maximal 250 mm Bauraum.');
   if(p.parts.isEmpty||p.parts.any((part)=>!part.fits(p.bed.width,p.bed.depth,p.bed.height)))throw const FormatException('Alle Teile müssen in den Bauraum passen.');
@@ -74,6 +75,19 @@ Map<String,dynamic> localSlicerSettings((StudioProject,String) input){
   for(final entry in overrides.entries){settings[entry.key]={'default_value':entry.value};}
   definition['settings']=settings;
   return definition;
+}
+/// Validate the actual slicer recipe before any future ACE preview slicing.
+/// This does not enable executable multicolor output.
+void validateAceRecipe(StudioProject project){
+  final plan=project.colorPlan;
+  if(plan==null)return;
+  final recipe=project.recipe;
+  if(recipe==null)throw const FormatException('Bitte zuerst die Druckeinstellungen festlegen.');
+  final geometry=projectNozzleGeometry(recipe);
+  if((geometry.layer-plan.layerHeight).abs()>1e-6 ||
+      (geometry.first-plan.layerHeight).abs()>1e-6){
+    throw const FormatException('ACE-Farbplan und erste sowie reguläre Schichthöhe müssen übereinstimmen.');
+  }
 }
 class LocalSliceResult {
   const LocalSliceResult(this.path,this.directory,this.preview);
