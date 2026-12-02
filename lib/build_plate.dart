@@ -197,6 +197,33 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
     } catch (_) { if (mounted) setState(() => error = 'Druckplatte konnte nicht gespeichert werden.'); }
     finally { if (mounted) setState(() => busy = false); }
   }
+  Future<void> previewAce() async {
+    final project = currentProject();
+    final plan = project.colorPlan;
+    if (busy || plan == null) return;
+    final engine = LocalSlicer();
+    setState(() { busy = true; error = null; });
+    try {
+      final changes = await engine.previewAce(project);
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('ACE-Farbwechselvorschau'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Anhand der berechneten Druckschichten geprüft. Nur Vorschau – kein druckbarer Mehrfarben-G-Code.'),
+          for (final entry in changes) ListTile(
+            leading: CircleAvatar(backgroundColor: Color(0xff000000 | plan.colors[plan.slots.indexOf(entry.change.slot)])),
+            title: Text('ACE ${entry.change.slot} · Schicht ${entry.change.physicalLayer}'),
+            subtitle: Text('Wechselhöhe: ${entry.change.height.toStringAsFixed(2)} mm'),
+          ),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Schließen'))],
+      ));
+    } catch (e) {
+      if (mounted) setState(() => error = e is FormatException ? e.message : 'ACE-Vorschau konnte nicht berechnet werden.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
   @override void dispose() { for (final image in images.values) { image.dispose(); } super.dispose(); }
   @override Widget build(BuildContext context) {
     final outOfBounds = parts.any((p) => !p.fits(bedWidth,bedDepth,activeBed.height));
@@ -226,6 +253,11 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
             subtitle:Text(i==0?'Ab Schicht 1':'Ab Schicht ${(plan.heights[i-1]/plan.layerHeight).round()+1} · Wechsel bei ${plan.heights[i-1].toStringAsFixed(2)} mm'),
           ),
         const Text('Mehrfarben-G-Code noch nicht verfügbar.'),
+        OutlinedButton.icon(
+          onPressed: busy || parts.isEmpty || recipe == null || outOfBounds || overlaps || !Platform.isAndroid || !supportsLocalSlicer(currentProject()) ? null : previewAce,
+          icon: const Icon(Icons.palette_outlined),
+          label: const Text('ACE-Vorschau berechnen'),
+        ),
       ],
       FilledButton.icon(onPressed:busy||parts.isEmpty||recipe==null||outOfBounds||widget.project?.colorPlan!=null||!supportsLocalSlicer(currentProject())?null:
         ()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SlicerPage(project:currentProject()))),
