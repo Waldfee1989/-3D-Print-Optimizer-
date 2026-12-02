@@ -18,6 +18,7 @@ bool supportsLocalSlicer(StudioProject project){
 }
 Map<String,dynamic> localSlicerSettings((StudioProject,String) input){
   final p=input.$1;
+  if(p.colorPlan!=null)throw const FormatException('ACE-Mehrfarben-Ausgabe noch nicht freigegeben. Einfarbiger Ersatzdruck wird verhindert.');
   if(!supportsLocalSlicer(p))throw const FormatException('Der lokale Slicer unterstützt zunächst Kobra S1 mit 0,4-mm-Düse und maximal 250 mm Bauraum.');
   if(p.parts.isEmpty||p.parts.any((part)=>!part.fits(p.bed.width,p.bed.depth,p.bed.height)))throw const FormatException('Alle Teile müssen in den Bauraum passen.');
   for(var i=0;i<p.parts.length;i++)for(var j=i+1;j<p.parts.length;j++){
