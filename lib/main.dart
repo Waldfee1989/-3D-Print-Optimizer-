@@ -836,7 +836,9 @@ class _LayerColorSettingsState extends State<_LayerColorSettings> {
   bool enabled = false;
   final layer = TextEditingController(text: '0,2');
   final change = TextEditingController(text: '3,4');
-  int first = 1, second = 2;
+  int first = 1, second = 2, count = 2, third = 3, fourth = 4;
+  final change2 = TextEditingController(text: '3,6'), change3 = TextEditingController(text: '3,8');
+  String thirdColor = 'Rot', fourthColor = 'Blau';
   final colors = <String>['Schwarz', 'Weiß', 'Rot', 'Blau', 'Grün', 'Gelb', 'Grau', 'Rosa'];
   String firstColor = 'Schwarz', secondColor = 'Weiß';
   double? parse(TextEditingController c) => double.tryParse(c.text.replaceAll(',', '.'));
@@ -851,11 +853,14 @@ class _LayerColorSettingsState extends State<_LayerColorSettings> {
   }
 
   @override
-  void dispose() { layer.dispose(); change.dispose(); super.dispose(); }
+  void dispose() { layer.dispose(); change.dispose(); change2.dispose(); change3.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     final h = parse(layer), z = parse(change);
-    final valid = h != null && z != null && h.isFinite && z.isFinite &&
+    final z2 = parse(change2), z3 = parse(change3);
+    bool boundary(double? v, double? previous) => h != null && h.isFinite && h > 0 && v != null && v.isFinite && previous != null && v > previous && v < widget.modelHeight && (v/h-(v/h).round()).abs()<.00001;
+    final slots = [first,second,if(count>=3) third,if(count>=4) fourth];
+    final valid = slots.toSet().length == count && (count<3 || boundary(z2,z)) && (count<4 || boundary(z3,z2)) && h != null && z != null && h.isFinite && z.isFinite &&
       h >= .05 && h <= 1 && z >= h && z < widget.modelHeight &&
       (z / h - (z / h).round()).abs() < .00001 && first != second;
     final n = valid ? (z! / h!).round() : 0;
@@ -867,6 +872,7 @@ class _LayerColorSettingsState extends State<_LayerColorSettings> {
       SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Farbwechsel nach Druckhöhe'),
         value: enabled, onChanged: (v) { setState(() => enabled = v); if (!v) widget.onPreview(null); }),
       if (enabled) ...[
+        DropdownButton<int>(value: count, items: [for (var i=2;i<=4;i++) DropdownMenuItem(value:i,child:Text('$i Farben'))], onChanged:(v){setState(()=>count=v!);widget.onPreview(null);}),
         TextField(controller: layer, keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: const InputDecoration(labelText: 'Schichthöhe (mm)'), onChanged: (_) => setState(() {})),
         TextField(controller: change, keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -877,19 +883,30 @@ class _LayerColorSettingsState extends State<_LayerColorSettings> {
         Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
           const Text('Oben'), slot(second, (v) => setState(() => second = v!)), color(secondColor, (v) => setState(() => secondColor = v!)),
         ]),
+        if(count>=3)...[
+          TextField(controller:change2,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Zweite Wechselhöhe (mm)'),onChanged:(_)=>setState((){})),
+          Wrap(spacing:12,children:[const Text('Farbe 3'),slot(third,(v)=>setState(()=>third=v!)),color(thirdColor,(v)=>setState(()=>thirdColor=v!))]),
+        ],
+        if(count>=4)...[
+          TextField(controller:change3,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Dritte Wechselhöhe (mm)'),onChanged:(_)=>setState((){})),
+          Wrap(spacing:12,children:[const Text('Farbe 4'),slot(fourth,(v)=>setState(()=>fourth=v!)),color(fourthColor,(v)=>setState(()=>fourthColor=v!))]),
+        ],
         OutlinedButton.icon(onPressed: suggestHeight, icon: const Icon(Icons.auto_awesome), label: const Text('Wechselhöhe vorschlagen')),
         const Text('Vorschlag anhand waagerechter Modellflächen. Bitte in der Vorschau kontrollieren.'),
-        if (!valid) const Text('Wechselhöhe muss innerhalb des Modells auf einer Schichtgrenze liegen. Zwei verschiedene ACE-Schächte auswählen.'),
+        if (!valid) const Text('Wechselhöhe muss innerhalb des Modells auf einer Schichtgrenze liegen. Verschiedene ACE-Schächte und aufsteigende Wechselhöhen auswählen.'),
         if (valid) ...[
           Text('Schichten 1–$n: $firstColor · ab Schicht ${n+1}: $secondColor'),
-          const Text('1 geplanter Farbwechsel. Gilt bei gleichmäßiger Schichthöhe einschließlich erster Schicht.'),
+          if(count>=3) Text('Ab Schicht ${(z2!/h!).round()+1}: $thirdColor'),
+          if(count>=4) Text('Ab Schicht ${(z3!/h!).round()+1}: $fourthColor'),
+          Text('${count-1} geplante Farbwechsel. Gilt bei gleichmäßiger Schichthöhe einschließlich erster Schicht.'),
           OutlinedButton.icon(icon: const Icon(Icons.copy), label: const Text('Slicer-Einstellungen kopieren'),
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: 'Schichthöhe: $h mm (auch erste Schicht)\nACE $first: $firstColor\nACE $second: $secondColor\nFarbwechsel nach Schicht $n bei $z mm, vor Schicht ${n+1}.\nIm Anycubic Slicer Next prüfen und einstellen.'));
+              await Clipboard.setData(ClipboardData(text: 'Schichthöhe: $h mm (auch erste Schicht)\nACE $first: $firstColor\nACE $second: $secondColor\nFarbwechsel nach Schicht $n bei $z mm, vor Schicht ${n+1}.\n${count>=3 ? 'ACE $third: $thirdColor ab $z2 mm\n' : ''}${count>=4 ? 'ACE $fourth: $fourthColor ab $z3 mm\n' : ''}Im Anycubic Slicer Next prüfen und einstellen.'));
               if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Einstellungen kopiert.')));
             }),
         ],
-        OutlinedButton.icon(icon: const Icon(Icons.palette), label: const Text('Farben in 3D anzeigen'), onPressed: valid ? () { final palette = <String,int>{'Schwarz':0x222222,'Weiß':0xffffff,'Rot':0xe53935,'Blau':0x1976d2,'Grün':0x43a047,'Gelb':0xffd600,'Grau':0x999999,'Rosa':0xf48fb1}; widget.onPreview((z!,palette[firstColor]!,palette[secondColor]!)); } : null),
+        OutlinedButton.icon(icon: const Icon(Icons.palette), label: const Text('Farben in 3D anzeigen'), onPressed: valid && count == 2 ? () { final palette = <String,int>{'Schwarz':0x222222,'Weiß':0xffffff,'Rot':0xe53935,'Blau':0x1976d2,'Grün':0x43a047,'Gelb':0xffd600,'Grau':0x999999,'Rosa':0xf48fb1}; widget.onPreview((z!,palette[firstColor]!,palette[secondColor]!)); } : null),
+        if(count>2) const Text('3D-Farbvorschau derzeit nur für zwei Farben.'),
         TextButton(onPressed: () => widget.onPreview(null), child: const Text('Normale Vorschau')),
         const Text('Planungshilfe: Farbwechsel muss im Slicer eingestellt werden. STL bleibt unverändert. Kein automatischer Mehrfarben-Export.'),
       ],
