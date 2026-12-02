@@ -55,7 +55,7 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
   void undo()=>restore(history.undo(snapshot()));
   void redo()=>restore(history.redo(snapshot()));
   StudioProject currentProject()=>StudioProject(id:projectId,name:projectName,printer:activePrinter,slicer:activeSlicer,
-    nozzle:activeNozzle,bed:activeBed,parts:List.unmodifiable(parts),recipe:recipe);
+    nozzle:activeNozzle,bed:activeBed,parts:List.unmodifiable(parts),recipe:recipe,colorPlan:widget.project?.colorPlan);
   Future<void> saveProject()async{
     setState((){busy=true;error=null;});
     try{await repository.save(currentProject());if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Projekt mit allen Modellen gespeichert.')));}
@@ -216,7 +216,8 @@ class _BuildPlatePageState extends State<BuildPlatePage> {
         IconButton(tooltip:'Wiederholen',onPressed:!busy&&history.canRedo?redo:null,icon:const Icon(Icons.redo)),
         const Spacer(),TextButton.icon(onPressed:busy?null:editRecipe,icon:const Icon(Icons.tune),label:const Text('Einstellungen'))]),
       const SizedBox(height:8),
-      FilledButton.icon(onPressed:busy||parts.isEmpty||recipe==null||outOfBounds||!supportsLocalSlicer(currentProject())?null:
+      if(widget.project?.colorPlan!=null) Text('ACE-Farbplan: ${widget.project!.colorPlan!.slots.map((s)=>"ACE $s").join(" → ")}. Mehrfarben-G-Code noch nicht verfügbar.'),
+      FilledButton.icon(onPressed:busy||parts.isEmpty||recipe==null||outOfBounds||widget.project?.colorPlan!=null||!supportsLocalSlicer(currentProject())?null:
         ()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SlicerPage(project:currentProject()))),
         icon:const Icon(Icons.layers_outlined),label:const Text('G-Code erstellen')),
       if(recipe==null)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('Zuerst unter Einstellungen die Fragen zum Modell beantworten.')),
