@@ -10,24 +10,51 @@ import 'printer_setup.dart';
 import 'project_optimizer.dart';
 
 const maxProjectBytes=128*1024*1024;
+class LayerColorPlan {
+  LayerColorPlan(this.layerHeight, List<int> slots, List<int> colors, List<double> heights)
+    : slots=List.unmodifiable(slots), colors=List.unmodifiable(colors), heights=List.unmodifiable(heights) {
+    if (!layerHeight.isFinite || layerHeight<.05 || layerHeight>1 ||
+        slots.length<2 || slots.length>4 || slots.toSet().length!=slots.length ||
+        slots.any((s)=>s<1||s>4) || colors.length!=slots.length ||
+        colors.any((c)=>c<0||c>0xffffff) || heights.length!=slots.length-1) {
+      throw const FormatException('Ungültiger Farbplan.');
+    }
+    var previous=0.0;
+    for(final z in heights){
+      if(!z.isFinite || z<=previous || z>250 || (z/layerHeight-(z/layerHeight).round()).abs()>1e-5) {
+        throw const FormatException('Ungültige Farbwechselhöhe.');
+      }
+      previous=z;
+    }
+  }
+  final double layerHeight;
+  final List<int> slots,colors;
+  final List<double> heights;
+  Map<String,dynamic> toJson()=>{'layerHeight':layerHeight,'slots':slots,'colors':colors,'heights':heights};
+  factory LayerColorPlan.fromJson(Map<String,dynamic> m)=>LayerColorPlan(
+    (m['layerHeight'] as num).toDouble(),List<int>.from(m['slots'] as List),
+    List<int>.from(m['colors'] as List),(m['heights'] as List).map((v)=>(v as num).toDouble()).toList());
+}
 class StudioProject {
   const StudioProject({required this.id,required this.name,required this.printer,required this.slicer,
-    required this.nozzle,required this.bed,required this.parts,this.recipe});
+    required this.nozzle,required this.bed,required this.parts,this.recipe,this.colorPlan});
   final String id,name,printer,slicer,nozzle;
   final PrinterBed bed;
   final List<PlatePlacement> parts;
   final PrintProject? recipe;
+  final LayerColorPlan? colorPlan;
   StudioProject copy({String? id,String? name,PrintProject? recipe,List<PlatePlacement>? parts}){
     final selected=recipe??this.recipe;
     final copiedRecipe=id!=null&&id!=this.id&&selected!=null?PrintProject.fromJson({...selected.toJson(),'id':id}):selected;
     return StudioProject(id:id??this.id,name:name??this.name,printer:printer,slicer:slicer,
-      nozzle:copiedRecipe?.nozzle??nozzle,bed:bed,parts:parts??this.parts,recipe:copiedRecipe);
+      nozzle:copiedRecipe?.nozzle??nozzle,bed:bed,parts:parts??this.parts,recipe:copiedRecipe,colorPlan:colorPlan);
   }
 }
 
 Map<String,dynamic> projectManifest(StudioProject p)=>{
   'format':'print-optimizer-project','version':1,'id':p.id,'name':p.name,'printer':p.printer,'slicer':p.slicer,
   'nozzle':p.nozzle,'bed':p.bed.toJson(),'recipe':p.recipe?.toJson(),
+  if(p.colorPlan!=null) 'colorPlan':p.colorPlan!.toJson(),
   'parts':[for(var i=0;i<p.parts.length;i++){
     'id':p.parts[i].id,'name':p.parts[i].part.name,'geometry':'geometry/$i.f32','unitScale':p.parts[i].part.unitScale,
     'x':p.parts[i].x,'y':p.parts[i].y,'scale':p.parts[i].scale,'turns':p.parts[i].turns,
@@ -143,6 +170,7 @@ StudioProject decodeStudioProject(Uint8List bytes){
       x:x,y:y,scale:scale,turns:turns));
   }
   return StudioProject(id:text('id'),name:text('name'),printer:text('printer'),slicer:text('slicer'),nozzle:text('nozzle'),bed:bed,parts:parts,
+    colorPlan:map['colorPlan']==null?null:LayerColorPlan.fromJson(Map<String,dynamic>.from(map['colorPlan'] as Map)),
     recipe:map['recipe'] is Map?PrintProject.fromJson(Map<String,dynamic>.from(map['recipe'] as Map)):null);
 }
 
