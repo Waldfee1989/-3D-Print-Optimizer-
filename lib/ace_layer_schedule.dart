@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'studio_project.dart';
 
 class AceLayerChange {
@@ -57,4 +59,22 @@ List<AceGcodeChange> resolveAceGcodeChanges(Iterable<String> lines,LayerColorPla
       layerHeight:layerHeight,layerCount:markers.length);
   return List.unmodifiable([for(final change in schedule)
     AceGcodeChange(markers[change.layerIndex],change)]);
+}
+
+/// Read actual slicer output incrementally without modifying the file.
+Future<List<AceGcodeChange>> resolveAceGcodeFile(File file,LayerColorPlan plan,
+    {required double firstLayerHeight,required double layerHeight}) async {
+  final markers=<String>[];
+  final offsets=<int>[];
+  var index=0;
+  final pattern=RegExp(r'^;LAYER:(-?[0-9]+)\s*$');
+  await for(final line in file.openRead().transform(utf8.decoder).transform(const LineSplitter())){
+    if(pattern.hasMatch(line.trim())){
+      markers.add(line);
+      offsets.add(index);
+    }
+    index++;
+  }
+  final changes=resolveAceGcodeChanges(markers,plan,firstLayerHeight:firstLayerHeight,layerHeight:layerHeight);
+  return List.unmodifiable([for(final entry in changes) AceGcodeChange(offsets[entry.lineIndex],entry.change)]);
 }
