@@ -687,6 +687,8 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
             BuildPlatePage(pickPart: ()=>pickPlatePart(context),bed: printerBed ?? const PrinterBed(250,250,250),printer: widget.printer,initialScale: modelScale,initialPart: PlatePart(name: fileName ?? 'Modell',
               vertices: m.renderVertices,unitScale: m.radius,width: m.size.x,depth: m.size.y,height: m.size.z)))),
             icon: const Icon(Icons.add),label: const Text('Weitere Datei auf Druckplatte hinzufügen')),
+          const StudioHeading('Mehrfarbendruck'),
+          _LayerColorSettings(modelHeight: m.size.z * modelScale, key: ValueKey(projectId)),
           const StudioHeading('Drucklage & Stützen'),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Überhänge rot anzeigen'),
             value: showOverhangs, onChanged: m.supports.valid ? (value) => setState(() => showOverhangs = value) : null),
@@ -792,4 +794,62 @@ class _SurfacePreviewState extends State<_SurfacePreview> {
         const Center(child: CircularProgressIndicator()),
       if (_error != null) Center(child: Text(_error!,style:const TextStyle(color:Colors.white70))),
     ]));
+}
+
+class _LayerColorSettings extends StatefulWidget {
+  const _LayerColorSettings({super.key, required this.modelHeight});
+  final double modelHeight;
+  @override
+  State<_LayerColorSettings> createState() => _LayerColorSettingsState();
+}
+
+class _LayerColorSettingsState extends State<_LayerColorSettings> {
+  bool enabled = false;
+  final layer = TextEditingController(text: '0,2');
+  final change = TextEditingController(text: '3,4');
+  int first = 1, second = 2;
+  final colors = <String>['Schwarz', 'Weiß', 'Rot', 'Blau', 'Grün', 'Gelb', 'Grau', 'Rosa'];
+  String firstColor = 'Schwarz', secondColor = 'Weiß';
+  double? parse(TextEditingController c) => double.tryParse(c.text.replaceAll(',', '.'));
+  @override
+  void dispose() { layer.dispose(); change.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    final h = parse(layer), z = parse(change);
+    final valid = h != null && z != null && h.isFinite && z.isFinite &&
+      h >= .05 && h <= 1 && z >= h && z < widget.modelHeight &&
+      (z / h - (z / h).round()).abs() < .00001 && first != second;
+    final n = valid ? (z! / h!).round() : 0;
+    Widget slot(int value, ValueChanged<int?> onChanged) => DropdownButton<int>(
+      value: value, items: [for (var i = 1; i <= 4; i++) DropdownMenuItem(value: i, child: Text('ACE $i'))], onChanged: onChanged);
+    Widget color(String value, ValueChanged<String?> onChanged) => DropdownButton<String>(
+      value: value, items: [for (final c in colors) DropdownMenuItem(value: c, child: Text(c))], onChanged: onChanged);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Farbwechsel nach Druckhöhe'),
+        value: enabled, onChanged: (v) => setState(() => enabled = v)),
+      if (enabled) ...[
+        TextField(controller: layer, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Schichthöhe (mm)'), onChanged: (_) => setState(() {})),
+        TextField(controller: change, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Wechselhöhe (mm)'), onChanged: (_) => setState(() {})),
+        Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          const Text('Unten'), slot(first, (v) => setState(() => first = v!)), color(firstColor, (v) => setState(() => firstColor = v!)),
+        ]),
+        Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          const Text('Oben'), slot(second, (v) => setState(() => second = v!)), color(secondColor, (v) => setState(() => secondColor = v!)),
+        ]),
+        if (!valid) const Text('Wechselhöhe muss innerhalb des Modells auf einer Schichtgrenze liegen. Zwei verschiedene ACE-Schächte auswählen.'),
+        if (valid) ...[
+          Text('Schichten 1–$n: $firstColor · ab Schicht ${n+1}: $secondColor'),
+          const Text('1 geplanter Farbwechsel. Gilt bei gleichmäßiger Schichthöhe einschließlich erster Schicht.'),
+          OutlinedButton.icon(icon: const Icon(Icons.copy), label: const Text('Slicer-Einstellungen kopieren'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: 'Schichthöhe: $h mm (auch erste Schicht)\nACE $first: $firstColor\nACE $second: $secondColor\nFarbwechsel nach Schicht $n bei $z mm, vor Schicht ${n+1}.\nIm Anycubic Slicer Next prüfen und einstellen.'));
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Einstellungen kopiert.')));
+            }),
+        ],
+        const Text('Planungshilfe: Farbwechsel muss im Slicer eingestellt werden. STL bleibt unverändert. Kein automatischer Mehrfarben-Export.'),
+      ],
+    ]);
+  }
 }
