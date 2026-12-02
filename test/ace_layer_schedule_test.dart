@@ -25,6 +25,18 @@ void main(){
     }
     expect(()=>resolveAceGcodeChanges(layers(20),plan,firstLayerHeight:.24,layerHeight:.2),throwsFormatException);
   });
+  test('resolve lazily generated G-code lines',(){
+    Iterable<String> generated() sync* {
+      yield ';HEADER';
+      for(var i=0;i<20;i++){
+        yield ';LAYER:$i';
+        yield 'G1 X10 Y10';
+      }
+    }
+    final changes=resolveAceGcodeChanges(generated(),plan,firstLayerHeight:.2,layerHeight:.2);
+    expect(changes.map((c)=>c.lineIndex),[1,35]);
+    expect(changes.last.change.physicalLayer,18);
+  });
   test('color plan round trip',(){
     final restored=LayerColorPlan.fromJson(plan.toJson());
     expect(restored.slots,plan.slots);
