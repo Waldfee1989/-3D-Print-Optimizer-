@@ -8,6 +8,7 @@ import 'plate_geometry.dart';
 import 'studio_project.dart';
 import 'project_optimizer.dart';
 import 'gcode_preview.dart';
+import 'ace_layer_schedule.dart';
 
 const slicerChannel=MethodChannel('print_optimizer/slicer');
 bool supportsLocalSlicer(StudioProject project){
@@ -88,6 +89,13 @@ void validateAceRecipe(StudioProject project){
       (geometry.first-plan.layerHeight).abs()>1e-6){
     throw const FormatException('ACE-Farbplan und erste sowie reguläre Schichthöhe müssen übereinstimmen.');
   }
+}
+Future<List<AceGcodeChange>> inspectAceSlice(StudioProject project,File output) async {
+  validateAceRecipe(project);
+  final plan=project.colorPlan;
+  if(plan==null)return const [];
+  final geometry=projectNozzleGeometry(project.recipe!);
+  return resolveAceGcodeFile(output,plan,firstLayerHeight:geometry.first,layerHeight:geometry.layer);
 }
 class LocalSliceResult {
   const LocalSliceResult(this.path,this.directory,this.preview);
