@@ -10,7 +10,7 @@ class MeshRenderRequest {
     this.height,
     this.angleX,
     this.angleY,
-    this.zoom, {this.overhangFaces, this.colorBoundary, this.lowerColor = 0x222222, this.upperColor = 0xffffff}
+    this.zoom, {this.overhangFaces, this.colorBoundary, this.lowerColor = 0x222222, this.upperColor = 0xffffff, this.colorBands = const []}
   );
 
   final Float32List vertices; // Normalized triangle coordinates, nine per face.
@@ -19,6 +19,7 @@ class MeshRenderRequest {
   final Uint8List? overhangFaces;
   final double? colorBoundary;
   final int lowerColor, upperColor;
+  final List<(double,int)> colorBands;
 }
 
 Uint8List renderMesh(MeshRenderRequest request) {
@@ -102,9 +103,10 @@ Uint8List renderMesh(MeshRenderRequest request) {
         depth[index] = z;
         final offset = index * 4;
         final boundary = request.colorBoundary;
-        if (boundary != null) {
+        if (boundary != null || request.colorBands.isNotEmpty) {
           final modelZ = a * source[face + 2] + b * source[face + 5] + c * source[face + 8];
-          final rgb = modelZ > boundary ? request.upperColor : request.lowerColor;
+          var rgb = boundary != null && modelZ > boundary ? request.upperColor : request.lowerColor;
+          for (final band in request.colorBands) { if (modelZ > band.$1) rgb = band.$2; }
           pixels[offset] = (((rgb >> 16) & 255) * light).round();
           pixels[offset + 1] = (((rgb >> 8) & 255) * light).round();
           pixels[offset + 2] = ((rgb & 255) * light).round();
