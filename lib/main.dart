@@ -487,7 +487,7 @@ class _ModelPreviewPageState extends State<ModelPreviewPage> {
   String projectId = DateTime.now().microsecondsSinceEpoch.toString();
   bool loading = false;
   bool showOverhangs = true;
-  (double,int,int)? layerColors;
+  (int,List<(double,int)>)? layerColors;
   double modelScale = 1;
   double angleX = 25, angleY = 30, zoom = 1;
   final Map<int, Offset> _touches = {};
@@ -745,7 +745,7 @@ class _SurfacePreview extends StatefulWidget {
   final _Mesh mesh;
   final double angleX, angleY, zoom;
   final bool showOverhangs;
-  final (double,int,int)? layerColors;
+  final (int,List<(double,int)>)? layerColors;
   final double modelScale;
   final int width, height;
 
@@ -783,8 +783,8 @@ class _SurfacePreviewState extends State<_SurfacePreview> {
         final request = MeshRenderRequest(widget.mesh.renderVertices,
             widget.width, widget.height, widget.angleX, widget.angleY, widget.zoom,
             overhangFaces: widget.showOverhangs ? mesh.supports.overhangFaces : null,
-            colorBoundary: widget.layerColors == null ? null : widget.layerColors!.$1 / (mesh.radius * widget.modelScale) - mesh.size.z / (2 * mesh.radius),
-            lowerColor: widget.layerColors?.$2 ?? 0x222222, upperColor: widget.layerColors?.$3 ?? 0xffffff);
+            colorBands: [for (final band in widget.layerColors?.$2 ?? const <(double,int)>[]) (band.$1 / (mesh.radius * widget.modelScale) - mesh.size.z / (2 * mesh.radius), band.$2)],
+            lowerColor: widget.layerColors?.$1 ?? 0x222222);
         final pixels = await compute(renderMesh, request);
         if (!mounted) return;
         if (mesh != widget.mesh) continue;
@@ -826,7 +826,7 @@ class _SurfacePreviewState extends State<_SurfacePreview> {
 class _LayerColorSettings extends StatefulWidget {
   const _LayerColorSettings({super.key, required this.modelHeight, required this.onPreview, required this.suggestHeight});
   final double? Function(double?) suggestHeight;
-  final ValueChanged<(double,int,int)?> onPreview;
+  final ValueChanged<(int,List<(double,int)>)?> onPreview;
   final double modelHeight;
   @override
   State<_LayerColorSettings> createState() => _LayerColorSettingsState();
@@ -905,8 +905,7 @@ class _LayerColorSettingsState extends State<_LayerColorSettings> {
               if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Einstellungen kopiert.')));
             }),
         ],
-        OutlinedButton.icon(icon: const Icon(Icons.palette), label: const Text('Farben in 3D anzeigen'), onPressed: valid && count == 2 ? () { final palette = <String,int>{'Schwarz':0x222222,'Weiß':0xffffff,'Rot':0xe53935,'Blau':0x1976d2,'Grün':0x43a047,'Gelb':0xffd600,'Grau':0x999999,'Rosa':0xf48fb1}; widget.onPreview((z!,palette[firstColor]!,palette[secondColor]!)); } : null),
-        if(count>2) const Text('3D-Farbvorschau derzeit nur für zwei Farben.'),
+        OutlinedButton.icon(icon: const Icon(Icons.palette), label: const Text('Farben in 3D anzeigen'), onPressed: valid ? () { final palette = <String,int>{'Schwarz':0x222222,'Weiß':0xffffff,'Rot':0xe53935,'Blau':0x1976d2,'Grün':0x43a047,'Gelb':0xffd600,'Grau':0x999999,'Rosa':0xf48fb1}; widget.onPreview((palette[firstColor]!, [(z!,palette[secondColor]!), if(count>=3) (z2!,palette[thirdColor]!), if(count>=4) (z3!,palette[fourthColor]!) ])); } : null),
         TextButton(onPressed: () => widget.onPreview(null), child: const Text('Normale Vorschau')),
         const Text('Planungshilfe: Farbwechsel muss im Slicer eingestellt werden. STL bleibt unverändert. Kein automatischer Mehrfarben-Export.'),
       ],
