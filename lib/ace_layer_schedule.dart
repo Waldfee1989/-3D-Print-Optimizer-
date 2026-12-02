@@ -4,6 +4,11 @@ class AceLayerChange {
   const AceLayerChange(this.layerIndex,this.slot,this.height);
   final int layerIndex,slot;
   final double height;
+  /// Human-readable layer number, starting at one.
+  int get physicalLayer => layerIndex + 1;
+
+  /// Zero-based tool index; not an executable machine command.
+  int get toolIndex => slot - 1;
 }
 
 /// Cura layer markers are zero-based. ACE UI slots are one-based.
