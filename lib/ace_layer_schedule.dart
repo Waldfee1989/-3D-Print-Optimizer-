@@ -26,3 +26,28 @@ List<AceLayerChange> aceLayerSchedule(LayerColorPlan plan,
   }
   return List.unmodifiable(result);
 }
+
+class AceGcodeChange {
+  const AceGcodeChange(this.lineIndex,this.change);
+  final int lineIndex;
+  final AceLayerChange change;
+}
+
+/// Resolve insertion points only; never modify executable G-code.
+List<AceGcodeChange> resolveAceGcodeChanges(List<String> lines,LayerColorPlan plan,
+    {required double firstLayerHeight,required double layerHeight}) {
+  final markers=<int>[];
+  final pattern=RegExp(r'^;LAYER:(-?[0-9]+)\s*$');
+  for(var i=0;i<lines.length;i++){
+    final match=pattern.firstMatch(lines[i].trim());
+    if(match==null)continue;
+    final index=int.parse(match.group(1)!);
+    if(index<0)throw const FormatException('Raft-Schichten werden für ACE noch nicht unterstützt.');
+    if(index!=markers.length)throw const FormatException('G-Code-Schichten fehlen oder sind nicht eindeutig.');
+    markers.add(i);
+  }
+  final schedule=aceLayerSchedule(plan,firstLayerHeight:firstLayerHeight,
+      layerHeight:layerHeight,layerCount:markers.length);
+  return List.unmodifiable([for(final change in schedule)
+    AceGcodeChange(markers[change.layerIndex],change)]);
+}
